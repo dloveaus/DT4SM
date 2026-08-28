@@ -38,7 +38,7 @@ G = 9.80665
 PARAM_META = {
     "m_uav": ("kg", "UAV mass"),
     "m_trolley": ("kg", "Trolley structure (~10 kg) + cradle (~5 kg); pulleys lumped"),
-    "k_cradle": ("N/m", "Cradle/buffer spring rate (hardware: 38.8 N/mm)"),
+    "k_cradle": ("N/m", "Cradle arms spring rate (hardware: 38.8 N/mm)"),
     "zeta_cradle": ("-", "Cradle contact damping ratio (vs UAV mass)"),
     "sep_clearance": ("m", "UAV forward travel at which it leaves the cradle"),
     "belt_EA": ("N", "Belt lineal stiffness EA (tension per unit strain)"),
@@ -146,8 +146,8 @@ def _results_sheet(wb, res):
         add("UAV plateau overshoot", _rnd(res.ringing_uav * 100, 1), "%",
             "(peak-mean)/mean of UAV accel on the constant-torque plateau")
         add("Trolley plateau overshoot", _rnd(res.ringing_trolley * 100, 1), "%", "")
-    add("Buffer contact-loss events", res.accel_contact_losses, "-",
-        "chatter of the push-only buffer during accel")
+    add("Cradle arms contact-loss events", res.accel_contact_losses, "-",
+        "chatter of the push-only cradle arms during accel")
     add("", "", "", "")
 
     add("ENERGY", "", "", "")
@@ -188,7 +188,7 @@ def _load_cases_sheet(wb, res):
     ws = add_data_sheet(
         wb, "Load Cases",
         ["Case", "t [s]", "a_trolley [m/s2]", "a_trolley [g]",
-         "a_uav [m/s2]", "a_uav [g]", "F_buffer [N]", "T1 tension side [N]",
+         "a_uav [m/s2]", "a_uav [g]", "F cradle arms [N]", "T1 tension side [N]",
          "T2 slack side [N]"],
         rows, title_for_footer="Inertia-relief load cases for FEA")
     for r in range(2, ws.max_row + 1):
@@ -198,7 +198,7 @@ def _load_cases_sheet(wb, res):
             ws.cell(row=r, column=col).number_format = "0.00"
     note = ws.cell(row=ws.max_row + 2, column=1)
     note.value = ("Each row is one self-consistent instant: apply the interface "
-                  "forces (belt tensions at the trolley clamps, buffer force at "
+                  "forces (belt tensions at the trolley clamps, cradle arms force at "
                   "the cradle spring seat) and balance with the body acceleration "
                   "as an inertia-relief field.")
     from openpyxl.styles import Alignment, Font
@@ -227,7 +227,7 @@ def _history_sheet(wb, res, max_rows=2000):
             for i in idx]
     headers = ["t [s]", "x_trolley [m]", "v_trolley [m/s]", "a_trolley [m/s2]",
                "x_uav [m]", "v_uav [m/s]", "a_uav [m/s2]", "T1 [N]", "T2 [N]",
-               "F_buffer [N]", "drum torque [N m]", "phase"]
+               "F_cradle_arms [N]", "drum torque [N m]", "phase"]
     ws = add_data_sheet(wb, "Time History", headers, rows,
                         title_for_footer="UAV Launcher Loads Report")
 
@@ -251,7 +251,7 @@ def _history_sheet(wb, res, max_rows=2000):
         ws.add_chart(ch, anchor)
 
     chart("Accelerations", "m/s2", (4, 7), "N2")
-    chart("Belt tensions and buffer force", "N", (8, 9, 10), "N22")
+    chart("Belt tensions and cradle arms force", "N", (8, 9, 10), "N22")
     return ws
 
 

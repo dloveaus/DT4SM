@@ -14,7 +14,7 @@ System (see docs/launcher-sketch.jpg):
 
   A UAV rides on the trolley, driven through a cradle spring/buffer that
   can only push (compression-only contact with optional contact damping).
-  When the trolley brakes, the buffer force drops to zero and the UAV
+  When the trolley brakes, the cradle arms force drops to zero and the UAV
   separates and flies free.
 
   Drum torque T(t) has a softening S-curve onset (quintic smoothstep) whose
@@ -32,8 +32,8 @@ Belt kinematics: s_d = r_drum * th is the belt length wound in at the drum.
   T2 = max(0, T_pre + EA/L2(x) * (x - s_d))   slackening side (retards)
   L1(x) = L1_0 - x  (shortens as trolley advances),  L2(x) = L2_0 + x
 
-Outputs: time histories, peak accelerations / tensions / buffer force, and
-a table of inertia-relief load cases (critical instants with the full set
+Outputs: time histories, peak accelerations / tensions / cradle arms force,
+and a table of inertia-relief load cases (critical instants with the full set
 of interface forces) for FEA of the trolley / cradle / UAV system.
 
 Usage:
@@ -224,7 +224,7 @@ class SimResult:
         if self.x_stop is not None:
             lines.append(f"  trolley stop: x = {self.x_stop:.3f} m of {p.track_length:.2f} m available")
         if self.accel_contact_losses:
-            lines.append(f"  NOTE: buffer contact chatter during accel: "
+            lines.append(f"  NOTE: cradle arms contact chatter during accel: "
                          f"{self.accel_contact_losses} contact-loss event(s)")
         if self.ringing_uav is not None:
             lines.append(f"  ringing (plateau overshoot): UAV {self.ringing_uav*100:5.1f} %, "
@@ -252,12 +252,12 @@ class SimResult:
     def cases_table(self) -> str:
         """Inertia-relief load cases for FEA of the trolley/cradle/UAV system."""
         hdr = (f"{'case':30s} {'t [s]':>8s} {'a_trolley [g]':>14s} {'a_uav [g]':>10s} "
-               f"{'F_buffer [N]':>13s} {'T1 [N]':>9s} {'T2 [N]':>9s}")
+               f"{'F_cradle_arms [N]':>18s} {'T1 [N]':>9s} {'T2 [N]':>9s}")
         lines = ["=== Inertia-relief load cases (peak instants, full interface force set) ===",
                  hdr, "-" * len(hdr)]
         for c in self.cases:
             lines.append(f"{c['label']:30s} {c['t']:8.4f} {c['a_t']/G:14.2f} {c['a_u']/G:10.2f} "
-                         f"{c['F_buf']:13.1f} {c['T1']:9.1f} {c['T2']:9.1f}")
+                         f"{c['F_buf']:18.1f} {c['T1']:9.1f} {c['T2']:9.1f}")
         return "\n".join(lines)
 
 
@@ -392,9 +392,9 @@ def simulate(p: Params, end_at_trigger: bool = False,
         peak("a_trolley_accel [m/s^2]" if ph.phase == PHASE_ACCEL
              else "a_trolley_brake [m/s^2]", abs(a_t), t)
         peak("a_uav [m/s^2]", abs(a_u), t)
-        peak("F_buffer [N]", F_buf, t)
+        peak("F_cradle_arms [N]", F_buf, t)
         if F_buf > 0.0:
-            peak("buffer_compression [mm]", (y[0] - y[2]) * 1e3, t)
+            peak("cradle_arms_compression [mm]", (y[0] - y[2]) * 1e3, t)
         peak("T1_tension_side [N]", T1, t)
         peak("T2_slack_side [N]", T2, t)
         peak("drum_torque [N m]", abs(Tq), t)
@@ -514,7 +514,7 @@ def _build_cases(res: SimResult) -> None:
         i = max(accel_idx, key=lambda i: abs(res.a_u[i]))
         res.cases.append(snapshot("peak UAV accel (launch)", i))
         i = max(accel_idx, key=lambda i: res.F_buf[i])
-        res.cases.append(snapshot("peak buffer force", i))
+        res.cases.append(snapshot("peak cradle arms force", i))
         i = max(accel_idx, key=lambda i: res.T1[i])
         res.cases.append(snapshot("peak tension-side T1", i))
     if brake_idx:
@@ -608,7 +608,7 @@ def auto_tune(p: Params, verbose: bool = False) -> Params:
 # ----------------------------------------------------------------------------
 
 SWEEP_COLS = ["a_trolley_accel [m/s^2]", "a_trolley_brake [m/s^2]",
-              "a_uav [m/s^2]", "F_buffer [N]", "buffer_compression [mm]",
+              "a_uav [m/s^2]", "F_cradle_arms [N]", "cradle_arms_compression [mm]",
               "T1_tension_side [N]", "T2_slack_side [N]"]
 
 
@@ -634,7 +634,7 @@ def sweep(p: Params, param: str, values: list[float],
                   f"a_t,acc = {row['a_trolley_accel [m/s^2]']/G:6.2f} g, "
                   f"a_t,brk = {row['a_trolley_brake [m/s^2]']/G:6.2f} g, "
                   f"a_uav = {row['a_uav [m/s^2]']/G:6.2f} g, "
-                  f"F_buf = {row['F_buffer [N]']:9.1f} N, "
+                  f"F_arms = {row['F_cradle_arms [N]']:9.1f} N, "
                   f"T1 = {row['T1_tension_side [N]']:9.1f} N")
     return rows
 
@@ -675,7 +675,7 @@ def plot_result(res: SimResult, path: str) -> None:
     ax[1, 1].set_ylabel("belt tension [N]"); ax[1, 1].legend()
 
     ax[2, 0].plot(t, res.F_buf, color="tab:purple")
-    ax[2, 0].set_ylabel("buffer force [N]"); ax[2, 0].set_xlabel("time [s]")
+    ax[2, 0].set_ylabel("cradle arms force [N]"); ax[2, 0].set_xlabel("time [s]")
 
     ax[2, 1].plot(t, res.torque, color="tab:orange")
     ax[2, 1].set_ylabel("drum torque [N m]"); ax[2, 1].set_xlabel("time [s]")

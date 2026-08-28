@@ -266,7 +266,7 @@
       <div class="chart-wrap"><canvas id="ch-vel"></canvas></div>
     </div>
     <div class="card">
-      <h3>Belt tensions &amp; buffer force</h3>
+      <h3>Belt tensions &amp; cradle arms force</h3>
       <div class="chart-wrap"><canvas id="ch-force"></canvas></div>
     </div>
 
@@ -276,7 +276,7 @@
         <table id="cases">
           <thead><tr>
             <th>Case</th><th>t [s]</th><th>a<sub>trolley</sub> [g]</th>
-            <th>a<sub>UAV</sub> [g]</th><th>F<sub>buffer</sub> [N]</th>
+            <th>a<sub>UAV</sub> [g]</th><th>F<sub>cradle arms</sub> [N]</th>
             <th>T1 [N]</th><th>T2 [N]</th>
           </tr></thead>
           <tbody></tbody>
@@ -284,7 +284,7 @@
       </div>
       <div class="toolbar"><button id="btn-copy">Copy table (CSV)</button></div>
       <p class="footnote">Each row is one self-consistent instant: apply the belt
-      tensions at the trolley clamps and the buffer force at the cradle spring
+      tensions at the trolley clamps and the cradle arms force at the cradle spring
       seat, balanced by the body acceleration as an inertia-relief field.</p>
     </div>
   </section>
@@ -492,7 +492,7 @@ function simulate(p, opts) {
   if (ai.length) {
     snap("Peak trolley accel (launch)", argmax(ai, i => Math.abs(res.at[i])));
     snap("Peak UAV accel (launch)", argmax(ai, i => Math.abs(res.au[i])));
-    snap("Peak buffer force", argmax(ai, i => res.Fbuf[i]));
+    snap("Peak cradle arms force", argmax(ai, i => res.Fbuf[i]));
     snap("Peak tension-side T1", argmax(ai, i => res.T1[i]));
   }
   if (bi.length) {
@@ -649,7 +649,7 @@ function kpiHTML(res) {
       `target ${p.v_target_uav.toFixed(1)} m/s` +
       (sep !== null ? ` (${(sep - p.v_target_uav >= 0 ? "+" : "")}${(sep - p.v_target_uav).toFixed(2)})` : "")),
     tile("UAV peak", aU.toFixed(2) + "<small> g</small>",
-      `buffer ${Fb.toFixed(0)} N / ${comp.toFixed(0)} mm stroke`),
+      `cradle arms ${Fb.toFixed(0)} N / ${comp.toFixed(0)} mm stroke`),
     tile("Brake decel peak", aB.toFixed(1) + "<small> g</small>",
       `slack-side T2 ${T2.toFixed(0)} N`),
     tile("Trolley stops at",
@@ -844,7 +844,7 @@ const chForce = makeChart($("#ch-force"), res => ({
   series: [
     { name: "T1 drive", color: css("--s-trolley"), data: res.T1 },
     { name: "T2 slack", color: css("--s-uav"), data: res.T2 },
-    { name: "buffer", color: css("--s-aux"), data: res.Fbuf },
+    { name: "cradle arms", color: css("--s-aux"), data: res.Fbuf },
   ],
 }));
 
@@ -871,7 +871,7 @@ function render(res) {
 
 $("#btn-copy").addEventListener("click", () => {
   if (!lastRes) return;
-  const hdr = "case,t_s,a_trolley_g,a_uav_g,F_buffer_N,T1_N,T2_N";
+  const hdr = "case,t_s,a_trolley_g,a_uav_g,F_cradle_arms_N,T1_N,T2_N";
   const rows = lastRes.cases.map(c =>
     [c.label, c.t.toFixed(4), (c.at / G).toFixed(3), (c.au / G).toFixed(3),
      c.Fbuf.toFixed(1), c.T1.toFixed(1), c.T2.toFixed(1)].join(","));

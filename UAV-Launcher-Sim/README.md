@@ -23,9 +23,9 @@ trolley is clamped into the belt loop and rides a track from its start
 position (near pulley C) toward pulley B. The drum winds in belt on the
 **tension side** (drum → B → trolley) and pays out belt on the
 **slackening side** (trolley → C → A → drum). A UAV rides on the trolley,
-driven through a cradle spring/buffer (38.8 N/mm hardware) that can only
+driven through spring-loaded cradle arms (38.8 N/mm hardware) that can only
 push. Drum torque has a softening S-curve onset, holds, then reverses to
-brake the trolley; the UAV separates when the buffer force falls to zero.
+brake the trolley; the UAV separates when the cradle arms force falls to zero.
 
 Mission: the **UAV** must be at 35 m/s when it separates, within 6.5 m of
 total trolley travel, at up to 20° track elevation (worst case, the
@@ -64,7 +64,7 @@ so the slackening side drops to zero tension during launch (only the tension
 side drives), and re-tensions during braking to become the retarding side —
 the peak `T2` transient at the stop is typically the trolley's worst load.
 
-**Cradle buffer** is a push-only contact: `F_buf = max(0, k_c δ + c_c δ̇)`
+**Cradle arms** are a push-only contact: `F_buf = max(0, k_c δ + c_c δ̇)`
 for compression `δ = x_t − x_u > 0`, else zero.
 
 **Ringing.** The system has two coupled longitudinal modes — the UAV on the
@@ -92,7 +92,7 @@ optional holdback force, track elevation.
 - Segment pre-tension is a uniform-strain baseline; elongation released by
   a slack side is not migrated to the other side (second order).
 - No belt slip at the drum; no buffer bottom-out stop (watch the reported
-  peak buffer compression against the spring's physical stroke).
+  peak cradle arms compression against the spring's physical stroke).
 - Separation is purely longitudinal.
 
 ## Usage
@@ -133,13 +133,13 @@ of 6.5 m.
 
 **Trolley launch peak 12.64 g vs 14.34 g allowable → PASS, margin +1.70 g.**
 
-| Load case | a_trolley | a_UAV | F_buffer | T1 | T2 |
+| Load case | a_trolley | a_UAV | F_cradle_arms | T1 | T2 |
 |---|---|---|---|---|---|
 | Peak trolley accel (launch) | 12.6 g | 12.1 g | 5.51 kN | 8.42 kN | 0 |
-| Peak UAV accel / buffer force | 11.7 g | 12.5 g | 5.68 kN | 8.39 kN | 0 |
+| Peak UAV accel / cradle arms force | 11.7 g | 12.5 g | 5.68 kN | 8.39 kN | 0 |
 | Peak trolley decel (brake) | −78.5 g | 6.2 g | 2.92 kN | 0 | 14.7 kN |
 
-Peak buffer compression is ~146 mm — check this against the physical spring
+Peak cradle arms compression is ~146 mm — check this against the physical spring
 stroke. The braking transient still dominates the trolley structure; the
 launch phase dominates the UAV and cradle-spring loads.
 
@@ -147,7 +147,7 @@ launch phase dominates the UAV and cradle-spring loads.
 
 The Load Cases table (CLI, Excel report, and tuner) lists the critical
 instants with the complete, self-consistent interface force set (belt
-tensions at the trolley clamps, buffer force at the cradle spring seat,
+tensions at the trolley clamps, cradle arms force at the cradle spring seat,
 both body accelerations). For an inertia-relief solution, apply the
 interface forces at their attachment points and the corresponding body
 acceleration as the balancing inertial field — each row is one equilibrium
