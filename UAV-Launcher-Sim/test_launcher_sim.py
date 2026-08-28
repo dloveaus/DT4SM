@@ -35,12 +35,22 @@ def test_slack_side_drops_out_during_launch():
     assert min(r.T1) >= 0.0 and min(r.T2) >= 0.0 and min(r.F_buf) >= 0.0
 
 
+_tuned_cache = {}
+
+
+def _tuned():
+    """Tune once, reuse across tests (the grid tuner is expensive)."""
+    if "r" not in _tuned_cache:
+        p = auto_tune(Params(dt=1e-4))
+        _tuned_cache["p"] = p
+        _tuned_cache["r"] = simulate(p, dt=2e-5)
+    return _tuned_cache["p"], _tuned_cache["r"]
+
+
 def test_tuned_mission():
-    """Auto-tuned launch reaches the target speed and stops on the track."""
-    p = auto_tune(Params(dt=1e-4))
-    r = simulate(p, dt=2e-5)
-    assert abs(r.trigger_v - p.v_target) < 0.6, r.trigger_v
-    assert r.sep_t is not None and r.sep_v >= p.v_target - 0.5, r.sep_v
+    """Auto-tuned launch releases the UAV at target speed, stops on track."""
+    p, r = _tuned()
+    assert r.sep_t is not None and abs(r.sep_v - p.v_target_uav) < 0.7, r.sep_v
     assert r.x_stop is not None and r.x_stop <= p.track_length, r.x_stop
     # Energy bookkeeping: drum work must at least cover UAV kinetic energy
     # plus uphill potential energy, and not exceed it absurdly.
@@ -54,8 +64,7 @@ def test_tuned_mission():
 
 def test_uav_separates_on_braking():
     """Push-only buffer: braking must shed the UAV, which keeps its speed."""
-    p = auto_tune(Params(dt=1e-4))
-    r = simulate(p, dt=2e-5)
+    p, r = _tuned()
     i_sep = next(i for i in range(len(r.t)) if r.t[i] >= r.sep_t)
     assert all(f == 0.0 for f in r.F_buf[i_sep:])
     assert r.v_u[-1] > 30.0   # UAV flies on, only drag/gravity slow it

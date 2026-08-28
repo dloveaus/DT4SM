@@ -70,10 +70,12 @@ def smoothstep(u: float) -> float:
 class Params:
     # Masses
     m_uav: float = 45.0          # kg, UAV mass
-    m_trolley: float = 18.0      # kg, trolley + cradle mass
+    m_trolley: float = 15.0      # kg, trolley structure (~10) + cradle (~5);
+                                 # pulley inertia is negligible / lumped here
 
     # Cradle spring / buffer (push-only) between trolley and UAV
-    k_cradle: float = 2.5e5      # N/m, cradle/buffer spring rate
+    k_cradle: float = 3.88e4     # N/m, cradle/buffer spring rate
+                                 # (known hardware: 38.8 N/mm)
     zeta_cradle: float = 0.05    # -, contact damping ratio (vs. UAV mass)
     sep_clearance: float = 0.10  # m, UAV forward travel relative to trolley
                                  # at which it has physically left the cradle
@@ -83,24 +85,36 @@ class Params:
     pretension: float = 2000.0   # N, belt pre-tension
     L1_0: float = 14.0           # m, tension-side length drum->B->trolley at x=0
     L2_0: float = 1.5            # m, slackening-side length trolley->C->A->drum at x=0
-    m_belt: float = 8.0          # kg, belt mass (lumped as drum inertia)
+    m_belt: float = 8.0          # kg, belt mass -- moves with the trolley, so
+                                 # it appears as a correction to the trolley's
+                                 # apparent (inertial) mass, not its weight
     zeta_belt: float = 0.04      # -, belt material damping ratio per segment
 
     # Drum / drive
     r_drum: float = 0.10         # m, drum radius
     I_drum: float = 0.06         # kg m^2, drum + motor rotor inertia
     drum_visc: float = 0.0       # N m s, viscous loss at drum
-    T_max: float = 1000.0        # N m, peak drive torque (tunable)
-    t_rise: float = 0.12         # s, S-curve torque rise time (jerk knob)
-    T_brake: float = 950.0       # N m, braking torque magnitude (tunable)
+    T_max: float = 913.0         # N m, peak drive torque (tuned baseline)
+    t_rise: float = 0.32         # s, S-curve torque rise time (jerk knob);
+                                 # ~1.1 periods of the low coupled mode, which
+                                 # keeps cradle/belt ringing small
+    T_brake: float = 898.6       # N m, braking torque magnitude (tuned)
     t_brake_rise: float = 0.02   # s, S-curve reversal time into braking
     drum_lock_visc: float = 3.0  # N m s, drum holding brake after trolley stops
 
     # Mission / track
-    v_target: float = 35.0       # m/s, UAV release velocity
+    v_target_uav: float = 35.0   # m/s, required UAV speed at separation
+    v_target: float = 31.95      # m/s, trolley speed that triggers braking
+                                 # (auto_tune lowers this below v_target_uav to
+                                 # exploit the cradle-spring payout at release)
     x_release: float = 4.5       # m, position at which braking is triggered
     track_length: float = 6.5    # m, total available travel
     stop_margin: float = 0.15    # m, brake tuner stops trolley this far short
+
+    # Structural target: peak trolley acceleration during launch must stay
+    # below a_limit_g + 1g*sin(track_angle)  [the gravity component rides on
+    # top of the structural allowable].
+    a_limit_g: float = 14.0      # g, trolley launch-acceleration limit (base)
 
     # Losses / environment
     mu_roll: float = 0.02        # -, trolley rolling resistance coefficient
@@ -117,12 +131,24 @@ class Params:
 
     @property
     def I_eff(self) -> float:
-        """Drum inertia including belt mass reflected at the drum radius."""
-        return self.I_drum + self.m_belt * self.r_drum ** 2
+        """Drum + motor rotor inertia (belt mass is carried by the trolley)."""
+        return self.I_drum
+
+    @property
+    def m_trolley_eff(self) -> float:
+        """Apparent trolley mass: structure + cradle + belt correction.
+        The belt's weight is excluded from gravity/friction terms because the
+        loop's uphill and downhill runs cancel."""
+        return self.m_trolley + self.m_belt
 
     @property
     def c_cradle(self) -> float:
         return 2.0 * self.zeta_cradle * math.sqrt(self.k_cradle * self.m_uav)
+
+    @property
+    def a_limit_total_g(self) -> float:
+        """Trolley launch-acceleration allowable incl. the gravity component."""
+        return self.a_limit_g + math.sin(math.radians(self.track_angle_deg))
 
 
 @dataclass
@@ -161,6 +187,25 @@ class SimResult:
     accel_contact_losses: int = 0
     energy_in: float = 0.0
     energy_diss: float = 0.0
+    ringing_uav: float | None = None      # (peak-mean)/mean of a_uav on plateau
+    ringing_trolley: float | None = None  # same for trolley accel
+    f_mode_lo: float = 0.0                # Hz, slowest coupled mode at x=0
+    f_mode_hi: float = 0.0                # Hz, fastest coupled mode at x=0
+
+    @property
+    def a_launch_peak_g(self) -> float:
+        """Peak trolley acceleration during the launch (accel) phase, in g."""
+        v = self.peaks.get("a_trolley_accel [m/s^2]")
+        return (v[0] / G) if v else 0.0
+
+    @property
+    def limit_margin_g(self) -> float:
+        """Margin to the trolley launch-acceleration limit (+ve = pass)."""
+        return self.params.a_limit_total_g - self.a_launch_peak_g
+
+    @property
+    def limit_pass(self) -> bool:
+        return self.limit_margin_g >= 0.0
 
     def summary(self) -> str:
         p = self.params
@@ -181,6 +226,15 @@ class SimResult:
         if self.accel_contact_losses:
             lines.append(f"  NOTE: buffer contact chatter during accel: "
                          f"{self.accel_contact_losses} contact-loss event(s)")
+        if self.ringing_uav is not None:
+            lines.append(f"  ringing (plateau overshoot): UAV {self.ringing_uav*100:5.1f} %, "
+                         f"trolley {self.ringing_trolley*100:5.1f} %   "
+                         f"[modes at x=0: {self.f_mode_lo:.1f} / {self.f_mode_hi:.1f} Hz; "
+                         f"t_rise covers {p.t_rise*self.f_mode_lo:.1f} low-mode periods]")
+        lines.append(f"  trolley launch accel: {self.a_launch_peak_g:6.2f} g vs limit "
+                     f"{p.a_limit_total_g:.2f} g ({p.a_limit_g:g}g + 1g*sin({p.track_angle_deg:g})) "
+                     f"-> {'PASS' if self.limit_pass else 'FAIL'} "
+                     f"(margin {self.limit_margin_g:+.2f} g)")
         lines.append("  Peaks:")
         for name, (val, t) in self.peaks.items():
             lines.append(f"    {name:28s} = {val:12.2f}   at t = {t:.4f} s")
@@ -207,14 +261,44 @@ class SimResult:
         return "\n".join(lines)
 
 
+def mode_frequencies(p: Params, x: float) -> tuple[float, float]:
+    """Linearized coupled mode frequencies [Hz] at trolley position x during
+    the drive phase (slackening side slack, tension side EA/L1 only).
+
+    Two-mass chain: drum(fixed ref) --k_belt-- trolley --k_cradle-- UAV.
+    The low mode is dominated by the UAV on the cradle spring, the high mode
+    by the trolley on the belt; the torque-onset time should span ~2 periods
+    of the LOW mode to avoid exciting either (quintic S-curve).
+    """
+    k_b = p.belt_EA / max(p.L1_0 - x, 0.3)
+    k_c = p.k_cradle
+    m_t, m_u = p.m_trolley_eff, p.m_uav
+    # eigenvalues of [[ (k_b+k_c)/m_t, -k_c/m_t ], [ -k_c/m_u, k_c/m_u ]]
+    a = (k_b + k_c) / m_t
+    d = k_c / m_u
+    bc = (k_c / m_t) * (k_c / m_u)
+    disc = math.sqrt(max(0.0, (a - d) ** 2 / 4.0 + bc))
+    w2_lo = (a + d) / 2.0 - disc
+    w2_hi = (a + d) / 2.0 + disc
+    return (math.sqrt(max(w2_lo, 0.0)) / (2 * math.pi),
+            math.sqrt(w2_hi) / (2 * math.pi))
+
+
+def suggested_t_rise(p: Params, periods: float = 2.0) -> float:
+    """Torque onset time that spans `periods` of the slowest coupled mode at
+    the start of the stroke -- a good starting point to minimise ringing."""
+    f_lo, _ = mode_frequencies(p, 0.0)
+    return periods / f_lo if f_lo > 0 else p.t_rise
+
+
 def belt_tensions(p: Params, x: float, s_d: float,
                   v_x: float = 0.0, v_sd: float = 0.0) -> tuple[float, float]:
     L1 = max(p.L1_0 - x, 0.3)
     L2 = max(p.L2_0 + x, 0.3)
     k1 = p.belt_EA / L1
     k2 = p.belt_EA / L2
-    c1 = 2.0 * p.zeta_belt * math.sqrt(k1 * p.m_trolley)
-    c2 = 2.0 * p.zeta_belt * math.sqrt(k2 * p.m_trolley)
+    c1 = 2.0 * p.zeta_belt * math.sqrt(k1 * p.m_trolley_eff)
+    c2 = 2.0 * p.zeta_belt * math.sqrt(k2 * p.m_trolley_eff)
     T1 = p.pretension + k1 * (s_d - x) + c1 * (v_sd - v_x)
     T2 = p.pretension + k2 * (x - s_d) + c2 * (v_x - v_sd)
     return (T1 if T1 > 0.0 else 0.0), (T2 if T2 > 0.0 else 0.0)
@@ -260,7 +344,7 @@ def forces(p: Params, ph: PhaseState, t: float, y: tuple, departed: bool):
     if ph.held:
         a_t = 0.0
     else:
-        a_t = (T1 - T2 - F_buf - F_fric - p.m_trolley * G * sin_a) / p.m_trolley
+        a_t = (T1 - T2 - F_buf - F_fric - p.m_trolley * G * sin_a) / p.m_trolley_eff
     a_u = (F_buf - F_drag - p.m_uav * G * sin_a) / p.m_uav
     alpha = (Tq - p.r_drum * (T1 - T2) - visc * om) / p.I_eff
 
@@ -309,6 +393,8 @@ def simulate(p: Params, end_at_trigger: bool = False,
              else "a_trolley_brake [m/s^2]", abs(a_t), t)
         peak("a_uav [m/s^2]", abs(a_u), t)
         peak("F_buffer [N]", F_buf, t)
+        if F_buf > 0.0:
+            peak("buffer_compression [mm]", (y[0] - y[2]) * 1e3, t)
         peak("T1_tension_side [N]", T1, t)
         peak("T2_slack_side [N]", T2, t)
         peak("drum_torque [N m]", abs(Tq), t)
@@ -386,8 +472,27 @@ def simulate(p: Params, end_at_trigger: bool = False,
     res.peaks = peaks
     res.energy_in = E_in
     res.energy_diss = E_diss
+    res.f_mode_lo, res.f_mode_hi = mode_frequencies(p, 0.0)
+    _ringing_metrics(res)
     _build_cases(res)
     return res
+
+
+def _ringing_metrics(res: SimResult) -> None:
+    """Overshoot of accelerations on the constant-torque plateau relative to
+    their mean -- the 'ringing' of the coupled cradle/belt modes."""
+    p = res.params
+    t_end = res.trigger_t if res.trigger_t is not None else (res.t[-1] if res.t else 0)
+    t_start = p.t_rise * 1.1
+    idx = [i for i in range(len(res.t)) if t_start <= res.t[i] <= t_end
+           and res.phase[i] == PHASE_ACCEL]
+    if len(idx) < 10:
+        return
+    for attr, series in (("ringing_uav", res.a_u), ("ringing_trolley", res.a_t)):
+        vals = [series[i] for i in idx]
+        mean = sum(vals) / len(vals)
+        if mean > 1.0:
+            setattr(res, attr, (max(vals) - mean) / mean)
 
 
 def _build_cases(res: SimResult) -> None:
@@ -463,9 +568,39 @@ def tune_T_brake(p: Params, tol: float = 0.02, dt: float = 1.0e-4,
 
 
 def auto_tune(p: Params, verbose: bool = False) -> Params:
-    p = tune_T_max(p, verbose=verbose)
-    p = tune_T_brake(p, verbose=verbose)
-    return p
+    """Tune T_max, T_brake and the brake-trigger velocity so the *UAV* is at
+    v_target_uav when it separates.
+
+    The push-only cradle spring stores energy during the launch and pays it
+    back into the UAV as the trolley brakes, so the trolley can trigger
+    braking below the UAV target speed.  Outer loop: adjust the trolley
+    trigger velocity by the observed separation-speed error.
+    """
+    # The separation speed is not smoothly monotone in the trigger speed (it
+    # samples the cradle-spring oscillation phase at the trigger instant), so
+    # a grid search with local refinement is used instead of iteration.
+    lo, hi = 0.70 * p.v_target_uav, 1.02 * p.v_target_uav
+    candidates = [lo + (hi - lo) * i / 6 for i in range(7)]
+    best = None
+    for _ in range(3):
+        for vt in candidates:
+            pv = tune_T_max(replace(p, v_target=vt))
+            pv = tune_T_brake(pv)
+            r = simulate(pv, dt=1.0e-4)
+            sep = r.sep_v if r.sep_v is not None else -1.0
+            err = sep - p.v_target_uav
+            if verbose:
+                print(f"  tune v_target: trigger {vt:6.2f} m/s -> "
+                      f"UAV separates at {sep:6.2f} m/s (err {err:+.2f})")
+            if best is None or abs(err) < abs(best[0]):
+                best = (err, vt, pv)
+        if abs(best[0]) < 0.05:
+            break
+        span = (hi - lo) / 6.0
+        lo = max(0.5 * p.v_target_uav, best[1] - span)
+        hi = min(1.05 * p.v_target_uav, best[1] + span)
+        candidates = [lo + (hi - lo) * i / 4 for i in range(5)]
+    return best[2]
 
 
 # ----------------------------------------------------------------------------
@@ -473,8 +608,8 @@ def auto_tune(p: Params, verbose: bool = False) -> Params:
 # ----------------------------------------------------------------------------
 
 SWEEP_COLS = ["a_trolley_accel [m/s^2]", "a_trolley_brake [m/s^2]",
-              "a_uav [m/s^2]", "F_buffer [N]", "T1_tension_side [N]",
-              "T2_slack_side [N]"]
+              "a_uav [m/s^2]", "F_buffer [N]", "buffer_compression [mm]",
+              "T1_tension_side [N]", "T2_slack_side [N]"]
 
 
 def sweep(p: Params, param: str, values: list[float],
@@ -487,6 +622,9 @@ def sweep(p: Params, param: str, values: list[float],
         r = simulate(pv)
         row = {param: v, "T_max": pv.T_max, "T_brake": pv.T_brake,
                "v_sep [m/s]": r.sep_v, "x_stop [m]": r.x_stop,
+               "a_launch [g]": r.a_launch_peak_g,
+               "limit_margin [g]": r.limit_margin_g,
+               "limit": "Pass" if r.limit_pass else "Fail",
                "chatter": r.accel_contact_losses}
         for c in SWEEP_COLS:
             row[c] = r.peaks.get(c, (float("nan"), 0.0))[0]
@@ -585,6 +723,8 @@ def main(argv: list[str] | None = None) -> None:
                      help="auto-tune T_max and T_brake for the mission")
     run.add_argument("--plot", metavar="PNG", help="save time-history plots")
     run.add_argument("--csv", metavar="CSV", help="save time history to CSV")
+    run.add_argument("--xlsx", metavar="XLSX",
+                     help="write the EA-branded Excel loads report")
 
     sw = sub.add_parser("sweep", help="sweep one parameter, report peaks")
     sw.add_argument("--param", required=True)
@@ -594,6 +734,8 @@ def main(argv: list[str] | None = None) -> None:
     sw.add_argument("--tune", action="store_true",
                     help="re-tune torques for each value")
     sw.add_argument("--csv", metavar="CSV")
+    sw.add_argument("--xlsx", metavar="XLSX",
+                    help="write the EA-branded Excel report incl. sweep sheet")
 
     sub.add_parser("params", help="list all parameters and defaults")
 
@@ -618,6 +760,9 @@ def main(argv: list[str] | None = None) -> None:
         if args.plot:
             plot_result(res, args.plot)
             print(f"wrote {args.plot}")
+        if args.xlsx:
+            from xlsx_report import write_report
+            write_report(res, args.xlsx)
         if args.csv:
             rows = [{"t": res.t[i], "x_t": res.x_t[i], "v_t": res.v_t[i],
                      "a_t": res.a_t[i], "x_u": res.x_u[i], "v_u": res.v_u[i],
@@ -631,6 +776,13 @@ def main(argv: list[str] | None = None) -> None:
         rows = sweep(p, args.param, values, tune=args.tune)
         if args.csv:
             _write_csv(args.csv, rows)
+        if args.xlsx:
+            from xlsx_report import write_report
+            pv = replace(p, **{args.param: values[0]})
+            if args.tune:
+                pv = auto_tune(pv)
+            write_report(simulate(pv), args.xlsx,
+                         sweep_param=args.param, sweep_rows=rows)
 
 
 if __name__ == "__main__":

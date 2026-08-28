@@ -1,0 +1,925 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Launcher Tuning Bench</title>
+<style>
+  :root {
+    --bg: #FFFFFF;
+    --panel: #F5F7FA;
+    --panel-2: #ECF0F5;
+    --ink: #26282B;
+    --ink-2: #5A5F66;
+    --ink-3: #8A9099;
+    --line: #D9DEE5;
+    --accent: #FF7200;
+    --accent-ink: #B24F00;
+    --navy: #131A2B;
+    --s-trolley: #4E79C4;
+    --s-uav: #D95F00;
+    --s-aux: #8A4BBF;
+    --pass: #1F8A5D;
+    --pass-bg: #E2F4EB;
+    --fail: #C00000;
+    --fail-bg: #FBE9E7;
+    --warn: #B77800;
+    --chart-grid: #E7EAEF;
+    --tooltip-bg: #131A2B;
+    --tooltip-ink: #F2F5FA;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #131A2B;
+      --panel: #1B2334;
+      --panel-2: #232D42;
+      --ink: #E8EAF0;
+      --ink-2: #A8B0BF;
+      --ink-3: #6E7787;
+      --line: #2C3750;
+      --accent: #FF7200;
+      --accent-ink: #FF9A4D;
+      --navy: #0C1220;
+      --s-trolley: #6188CD;
+      --s-uav: #E86A0C;
+      --s-aux: #9A57CD;
+      --pass: #3ED292;
+      --pass-bg: #12362A;
+      --fail: #FF6B5E;
+      --fail-bg: #3D1512;
+      --warn: #FFC000;
+      --chart-grid: #222B40;
+      --tooltip-bg: #E8EAF0;
+      --tooltip-ink: #131A2B;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #131A2B;
+    --panel: #1B2334;
+    --panel-2: #232D42;
+    --ink: #E8EAF0;
+    --ink-2: #A8B0BF;
+    --ink-3: #6E7787;
+    --line: #2C3750;
+    --accent: #FF7200;
+    --accent-ink: #FF9A4D;
+    --navy: #0C1220;
+    --s-trolley: #6188CD;
+    --s-uav: #E86A0C;
+    --s-aux: #9A57CD;
+    --pass: #3ED292;
+    --pass-bg: #12362A;
+    --fail: #FF6B5E;
+    --fail-bg: #3D1512;
+    --warn: #FFC000;
+    --chart-grid: #222B40;
+    --tooltip-bg: #E8EAF0;
+    --tooltip-ink: #131A2B;
+  }
+
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: "Barlow", "Segoe UI", Arial, sans-serif;
+    font-size: 14px;
+    line-height: 1.45;
+  }
+  .mono { font-family: "IBM Plex Mono", "Consolas", monospace; font-variant-numeric: tabular-nums; }
+
+  header {
+    display: flex; align-items: center; gap: 16px; flex-wrap: wrap;
+    padding: 14px 22px;
+    background: var(--navy);
+    border-bottom: 3px solid var(--accent);
+  }
+  header h1 {
+    margin: 0;
+    font-family: "Barlow Condensed", "Arial Narrow", Arial, sans-serif;
+    font-weight: 600; font-size: 26px; letter-spacing: 0.02em;
+    color: #F2F5FA;
+  }
+  header .sub { color: #8D97AB; font-size: 12.5px; }
+  header .spacer { flex: 1; }
+  .ea-mark {
+    font-family: "Barlow Condensed", Arial, sans-serif;
+    font-weight: 600; letter-spacing: 0.18em; font-size: 13px;
+    color: var(--accent); text-transform: uppercase;
+  }
+
+  button {
+    font: inherit; cursor: pointer; border-radius: 4px;
+    border: 1px solid var(--line);
+    background: var(--panel); color: var(--ink);
+    padding: 7px 14px;
+  }
+  button:hover { border-color: var(--accent); }
+  button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  button.primary {
+    background: var(--accent); border-color: var(--accent);
+    color: #FFFFFF; font-weight: 600;
+  }
+  button.primary:disabled { opacity: 0.6; cursor: wait; }
+
+  main {
+    display: grid;
+    grid-template-columns: 315px minmax(0, 1fr);
+    gap: 18px;
+    padding: 18px 22px 40px;
+    max-width: 1420px;
+    margin: 0 auto;
+  }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+
+  /* ---- parameter rail ---- */
+  #rail { display: flex; flex-direction: column; gap: 14px; }
+  .group {
+    background: var(--panel); border: 1px solid var(--line);
+    border-radius: 6px; padding: 12px 14px 14px;
+  }
+  .group h2 {
+    margin: 0 0 10px;
+    font-family: "Barlow Condensed", Arial, sans-serif;
+    font-weight: 600; font-size: 15px; letter-spacing: 0.08em;
+    text-transform: uppercase; color: var(--ink-2);
+  }
+  .param { margin-bottom: 10px; }
+  .param:last-child { margin-bottom: 0; }
+  .param .row1 {
+    display: flex; justify-content: space-between; align-items: baseline; gap: 8px;
+  }
+  .param label { color: var(--ink-2); font-size: 13px; }
+  .param .val { font-size: 13px; color: var(--ink); }
+  .param input[type="range"] {
+    width: 100%; margin: 4px 0 0; accent-color: var(--accent);
+  }
+  .rail-note { font-size: 12px; color: var(--ink-3); padding: 0 2px; }
+  .rail-note code {
+    font-family: "IBM Plex Mono", monospace; font-size: 11px;
+    background: var(--panel-2); padding: 1px 5px; border-radius: 3px;
+  }
+
+  /* ---- KPI tiles ---- */
+  #kpis {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(158px, 1fr));
+    gap: 10px;
+  }
+  .kpi {
+    background: var(--panel); border: 1px solid var(--line);
+    border-radius: 6px; padding: 10px 12px 9px;
+    display: flex; flex-direction: column; gap: 2px;
+  }
+  .kpi .k-label {
+    font-size: 11.5px; letter-spacing: 0.06em; text-transform: uppercase;
+    color: var(--ink-3);
+  }
+  .kpi .k-value {
+    font-family: "Barlow Condensed", Arial, sans-serif;
+    font-weight: 600; font-size: 27px; line-height: 1.05;
+    font-variant-numeric: tabular-nums;
+  }
+  .kpi .k-value small { font-size: 15px; font-weight: 500; color: var(--ink-2); }
+  .kpi .k-sub { font-size: 11.5px; color: var(--ink-2); }
+  .kpi.limit { border-width: 2px; }
+  .kpi.limit.ok { border-color: var(--pass); background: var(--pass-bg); }
+  .kpi.limit.bad { border-color: var(--fail); background: var(--fail-bg); }
+  .chip {
+    display: inline-block; padding: 1px 8px; border-radius: 999px;
+    font-size: 11.5px; font-weight: 600; letter-spacing: 0.05em;
+  }
+  .chip.ok { background: var(--pass); color: #FFFFFF; }
+  .chip.bad { background: var(--fail); color: #FFFFFF; }
+
+  /* ---- charts ---- */
+  #content { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+  .card {
+    background: var(--panel); border: 1px solid var(--line);
+    border-radius: 6px; padding: 12px 14px;
+  }
+  .card h3 {
+    margin: 0 0 4px;
+    font-family: "Barlow Condensed", Arial, sans-serif;
+    font-weight: 600; font-size: 16px; letter-spacing: 0.05em;
+    text-transform: uppercase; color: var(--ink-2);
+  }
+  .chart-wrap { position: relative; }
+  canvas { display: block; width: 100%; height: 195px; }
+  #tooltip {
+    position: fixed; pointer-events: none; z-index: 10; display: none;
+    background: var(--tooltip-bg); color: var(--tooltip-ink);
+    border-radius: 5px; padding: 7px 10px; font-size: 12px;
+    font-family: "IBM Plex Mono", monospace; font-variant-numeric: tabular-nums;
+    box-shadow: 0 3px 14px rgba(0,0,0,0.28); white-space: pre;
+  }
+
+  /* ---- load case table ---- */
+  .tbl-wrap { overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; font-size: 13px; }
+  th, td { padding: 6px 10px; text-align: right; border-bottom: 1px solid var(--line); }
+  th:first-child, td:first-child { text-align: left; }
+  th {
+    font-size: 11.5px; letter-spacing: 0.05em; text-transform: uppercase;
+    color: var(--ink-3); font-weight: 600;
+  }
+  td { font-family: "IBM Plex Mono", monospace; font-variant-numeric: tabular-nums; font-size: 12.5px; }
+  td:first-child { font-family: "Barlow", Arial, sans-serif; font-size: 13px; }
+  .card .toolbar { display: flex; gap: 8px; justify-content: flex-end; margin-top: 8px; }
+  .footnote { font-size: 12px; color: var(--ink-3); margin-top: 6px; }
+</style>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+
+</head>
+<body>
+<header>
+  <div>
+    <h1>Launcher Tuning Bench</h1>
+    <div class="sub">Belt-driven UAV launcher &mdash; longitudinal dynamics, live</div>
+  </div>
+  <div class="spacer"></div>
+  <button id="btn-tune" class="primary" title="Find T_max, T_brake and the brake-trigger speed for the mission">Auto-tune mission</button>
+  <button id="btn-reset">Reset baseline</button>
+  <span class="ea-mark">Enable&nbsp;Aerospace</span>
+</header>
+
+<main>
+  <aside id="rail">
+    <div class="group" id="g-drive"><h2>Drive &amp; Onset</h2></div>
+    <div class="group" id="g-belt"><h2>Belt</h2></div>
+    <div class="group" id="g-cradle"><h2>Cradle &amp; Masses</h2></div>
+    <div class="group" id="g-mission"><h2>Mission &amp; Limit</h2></div>
+    <p class="rail-note">Every change re-runs the full simulation.
+    For the Excel loads report run
+    <code>python3 launcher_sim.py run --xlsx report.xlsx</code> with these values.</p>
+  </aside>
+
+  <section id="content">
+    <div id="kpis"></div>
+
+    <div class="card">
+      <h3>Accelerations</h3>
+      <div class="chart-wrap"><canvas id="ch-accel"></canvas></div>
+    </div>
+    <div class="card">
+      <h3>Velocities</h3>
+      <div class="chart-wrap"><canvas id="ch-vel"></canvas></div>
+    </div>
+    <div class="card">
+      <h3>Belt tensions &amp; buffer force</h3>
+      <div class="chart-wrap"><canvas id="ch-force"></canvas></div>
+    </div>
+
+    <div class="card">
+      <h3>Inertia-relief load cases (FEA)</h3>
+      <div class="tbl-wrap">
+        <table id="cases">
+          <thead><tr>
+            <th>Case</th><th>t [s]</th><th>a<sub>trolley</sub> [g]</th>
+            <th>a<sub>UAV</sub> [g]</th><th>F<sub>buffer</sub> [N]</th>
+            <th>T1 [N]</th><th>T2 [N]</th>
+          </tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <div class="toolbar"><button id="btn-copy">Copy table (CSV)</button></div>
+      <p class="footnote">Each row is one self-consistent instant: apply the belt
+      tensions at the trolley clamps and the buffer force at the cradle spring
+      seat, balanced by the body acceleration as an inertia-relief field.</p>
+    </div>
+  </section>
+</main>
+<div id="tooltip"></div>
+
+<script>
+"use strict";
+const G = 9.80665;
+
+/* ============================ physics model ============================
+   Direct port of launcher_sim.py (same equations, same defaults). */
+const BASE = {
+  m_uav: 45, m_trolley: 15, k_cradle: 38800, zeta_cradle: 0.05,
+  sep_clearance: 0.10, belt_EA: 8.0e5, pretension: 2000, L1_0: 14, L2_0: 1.5,
+  m_belt: 8, zeta_belt: 0.04, r_drum: 0.10, I_drum: 0.06, drum_visc: 0,
+  T_max: 913.0, t_rise: 0.32, T_brake: 898.6, t_brake_rise: 0.02,
+  drum_lock_visc: 3.0, v_target_uav: 35, v_target: 31.95, x_release: 4.5,
+  track_length: 6.5, stop_margin: 0.15, a_limit_g: 14, mu_roll: 0.02,
+  CdA_uav: 0.05, rho_air: 1.225, track_angle_deg: 20, holdback_force: 0,
+  dt: 2e-5, t_max: 3.0, record_dt: 2e-4,
+};
+const mEff = p => p.m_trolley + p.m_belt;
+const aLimitTotal = p => p.a_limit_g + Math.sin(p.track_angle_deg * Math.PI / 180);
+
+function smoothstep(u) {
+  if (u <= 0) return 0;
+  if (u >= 1) return 1;
+  return u * u * u * (u * (6 * u - 15) + 10);
+}
+
+function beltTensions(p, x, sd, vx, vsd) {
+  const L1 = Math.max(p.L1_0 - x, 0.3), L2 = Math.max(p.L2_0 + x, 0.3);
+  const k1 = p.belt_EA / L1, k2 = p.belt_EA / L2;
+  const c1 = 2 * p.zeta_belt * Math.sqrt(k1 * mEff(p));
+  const c2 = 2 * p.zeta_belt * Math.sqrt(k2 * mEff(p));
+  const T1 = p.pretension + k1 * (sd - x) + c1 * (vsd - vx);
+  const T2 = p.pretension + k2 * (x - sd) + c2 * (vx - vsd);
+  return [T1 > 0 ? T1 : 0, T2 > 0 ? T2 : 0];
+}
+
+function appliedTorque(p, ph, t) {
+  if (ph.phase === 0) return ph.Tfrom + (p.T_max - ph.Tfrom) * smoothstep((t - ph.t0) / p.t_rise);
+  if (ph.phase === 1) return ph.Tfrom + (-p.T_brake - ph.Tfrom) * smoothstep((t - ph.t0) / p.t_brake_rise);
+  return ph.Tfrom + (0 - ph.Tfrom) * smoothstep((t - ph.t0) / 0.05);
+}
+
+function forces(p, ph, t, y, departed) {
+  const [xt, vt, xu, vu, , om] = y;
+  const sd = p.r_drum * y[4];
+  const [T1, T2] = beltTensions(p, xt, sd, vt, p.r_drum * om);
+  const delta = xt - xu, ddelta = vt - vu;
+  const cC = 2 * p.zeta_cradle * Math.sqrt(p.k_cradle * p.m_uav);
+  let Fbuf = 0;
+  if (delta > 0 && !departed) {
+    Fbuf = p.k_cradle * delta + cC * ddelta;
+    if (Fbuf < 0) Fbuf = 0;
+  }
+  const sinA = Math.sin(p.track_angle_deg * Math.PI / 180);
+  const cosA = Math.cos(p.track_angle_deg * Math.PI / 180);
+  const N = (p.m_trolley + (departed ? 0 : p.m_uav)) * G * cosA;
+  const Ffric = p.mu_roll * N * Math.tanh(vt / 0.1);
+  const Fdrag = 0.5 * p.rho_air * p.CdA_uav * vu * Math.abs(vu);
+  const Tq = appliedTorque(p, ph, t);
+  const visc = p.drum_visc + (ph.phase === 2 ? p.drum_lock_visc : 0);
+  const at = ph.held ? 0 :
+    (T1 - T2 - Fbuf - Ffric - p.m_trolley * G * sinA) / mEff(p);
+  const au = (Fbuf - Fdrag - p.m_uav * G * sinA) / p.m_uav;
+  const al = (Tq - p.r_drum * (T1 - T2) - visc * om) / p.I_drum;
+  return [at, au, al, T1, T2, Fbuf, Tq];
+}
+
+function rhs(p, ph, t, y, departed, out) {
+  const f = forces(p, ph, t, y, departed);
+  out[0] = ph.held ? 0 : y[1]; out[1] = f[0];
+  out[2] = y[3]; out[3] = f[1];
+  out[4] = y[5]; out[5] = f[2];
+  return out;
+}
+
+function modeFreqs(p, x) {
+  const kb = p.belt_EA / Math.max(p.L1_0 - x, 0.3), kc = p.k_cradle;
+  const mt = mEff(p), mu = p.m_uav;
+  const a = (kb + kc) / mt, d = kc / mu;
+  const bc = (kc / mt) * (kc / mu);
+  const disc = Math.sqrt(Math.max(0, (a - d) * (a - d) / 4 + bc));
+  return [Math.sqrt(Math.max((a + d) / 2 - disc, 0)) / (2 * Math.PI),
+          Math.sqrt((a + d) / 2 + disc) / (2 * Math.PI)];
+}
+
+function simulate(p, opts) {
+  opts = opts || {};
+  const h = opts.dt || p.dt;
+  const endAtTrigger = !!opts.endAtTrigger;
+  const trigMode = opts.trigMode || "both";   // "both" | "position"
+  const ph = { phase: 0, t0: 0, Tfrom: 0, held: p.holdback_force > 0 };
+  let y = [0, 0, 0, 0, 0, 0];
+  let t = 0, departed = false, inContact = false, doneT = null;
+  const res = {
+    t: [], xt: [], vt: [], at: [], xu: [], vu: [], au: [],
+    T1: [], T2: [], Fbuf: [], Tq: [], phase: [],
+    peaks: {}, warnings: [], chatter: 0,
+    trigT: null, trigX: null, trigV: null, trigBy: null,
+    sepT: null, sepV: null, xStop: null, Ein: 0,
+  };
+  const peak = (k, v, tt) => {
+    if (!(k in res.peaks) || v > res.peaks[k][0]) res.peaks[k] = [v, tt];
+  };
+  const recEvery = Math.max(1, Math.round(p.record_dt / h));
+  let step = 0, overrun = false;
+  const k1 = new Array(6), k2 = new Array(6), k3 = new Array(6), k4 = new Array(6);
+  const y2 = new Array(6), y3 = new Array(6), y4 = new Array(6);
+
+  while (t < p.t_max) {
+    const f = forces(p, ph, t, y, departed);
+    const [at, au, , T1, T2, Fbuf, Tq] = f;
+    peak(ph.phase === 0 ? "aTrolleyAccel" : "aTrolleyBrake", Math.abs(at), t);
+    peak("aUav", Math.abs(au), t);
+    peak("Fbuf", Fbuf, t);
+    if (Fbuf > 0) peak("bufComp", (y[0] - y[2]) * 1e3, t);
+    peak("T1", T1, t); peak("T2", T2, t);
+    if (step % recEvery === 0) {
+      res.t.push(t); res.xt.push(y[0]); res.vt.push(y[1]); res.at.push(at);
+      res.xu.push(y[2]); res.vu.push(y[3]); res.au.push(au);
+      res.T1.push(T1); res.T2.push(T2); res.Fbuf.push(Fbuf); res.Tq.push(Tq);
+      res.phase.push(ph.phase);
+    }
+    if (ph.phase === 0 && !ph.held) {
+      if (inContact && Fbuf <= 0 && t > 5 * h) { res.chatter++; inContact = false; }
+      else if (!inContact && Fbuf > 0) inContact = true;
+    }
+    rhs(p, ph, t, y, departed, k1);
+    for (let i = 0; i < 6; i++) y2[i] = y[i] + 0.5 * h * k1[i];
+    rhs(p, ph, t + 0.5 * h, y2, departed, k2);
+    for (let i = 0; i < 6; i++) y3[i] = y[i] + 0.5 * h * k2[i];
+    rhs(p, ph, t + 0.5 * h, y3, departed, k3);
+    for (let i = 0; i < 6; i++) y4[i] = y[i] + h * k3[i];
+    rhs(p, ph, t + h, y4, departed, k4);
+    for (let i = 0; i < 6; i++)
+      y[i] += (h / 6) * (k1[i] + 2 * k2[i] + 2 * k3[i] + k4[i]);
+    res.Ein += Tq * y[5] * h;
+    t += h; step++;
+
+    if (ph.held) {
+      const [T1n, T2n] = beltTensions(p, y[0], p.r_drum * y[4], 0, 0);
+      if (T1n - T2n >= p.holdback_force) ph.held = false;
+    }
+    if (!departed && (y[2] - y[0]) > p.sep_clearance) {
+      departed = true; res.sepT = t; res.sepV = y[3];
+    }
+    if (ph.phase === 0) {
+      let by = null;
+      if (trigMode === "both" && y[1] >= p.v_target) by = "velocity";
+      else if (y[0] >= p.x_release) by = "position";
+      if (by) {
+        res.trigT = t; res.trigX = y[0]; res.trigV = y[1]; res.trigBy = by;
+        if (endAtTrigger) break;
+        const Tf = appliedTorque(p, ph, t);
+        ph.phase = 1; ph.t0 = t; ph.Tfrom = Tf;
+      }
+    } else if (ph.phase === 1) {
+      if (y[1] <= 0) {
+        res.xStop = y[0];
+        const Tf = appliedTorque(p, ph, t);
+        ph.phase = 2; ph.t0 = t; ph.Tfrom = Tf; doneT = t;
+      }
+    } else if (doneT !== null && t - doneT > 0.3) break;
+    if (y[0] > p.track_length && !overrun) {
+      res.warnings.push("Trolley overran the track (x = " + y[0].toFixed(2) + " m)");
+      overrun = true;
+    }
+  }
+  if (t >= p.t_max) res.warnings.push("Time limit reached before the trolley stopped");
+  if (endAtTrigger && res.trigT === null) { res.trigT = t; res.trigV = y[1]; }
+
+  // ringing metric on the constant-torque plateau
+  const tEnd = res.trigT !== null ? res.trigT : t;
+  const idx = [];
+  for (let i = 0; i < res.t.length; i++)
+    if (res.t[i] >= p.t_rise * 1.1 && res.t[i] <= tEnd && res.phase[i] === 0) idx.push(i);
+  res.ringUav = null; res.ringTrolley = null;
+  if (idx.length >= 10) {
+    for (const [key, arr] of [["ringUav", res.au], ["ringTrolley", res.at]]) {
+      let s = 0, mx = -1e30;
+      for (const i of idx) { s += arr[i]; if (arr[i] > mx) mx = arr[i]; }
+      const mean = s / idx.length;
+      if (mean > 1) res[key] = (mx - mean) / mean;
+    }
+  }
+  [res.fLo, res.fHi] = modeFreqs(p, 0);
+
+  // inertia-relief load cases
+  res.cases = [];
+  const snap = (label, i) => res.cases.push({
+    label, t: res.t[i], at: res.at[i], au: res.au[i],
+    Fbuf: res.Fbuf[i], T1: res.T1[i], T2: res.T2[i],
+  });
+  const argmax = (list, fn) => {
+    let bi = -1, bv = -1e30;
+    for (const i of list) { const v = fn(i); if (v > bv) { bv = v; bi = i; } }
+    return bi;
+  };
+  const ai = [], bi = [];
+  for (let i = 0; i < res.t.length; i++) (res.phase[i] === 0 ? ai : bi).push(i);
+  if (ai.length) {
+    snap("Peak trolley accel (launch)", argmax(ai, i => Math.abs(res.at[i])));
+    snap("Peak UAV accel (launch)", argmax(ai, i => Math.abs(res.au[i])));
+    snap("Peak buffer force", argmax(ai, i => res.Fbuf[i]));
+    snap("Peak tension-side T1", argmax(ai, i => res.T1[i]));
+  }
+  if (bi.length) {
+    snap("Peak trolley decel (brake)", argmax(bi, i => Math.abs(res.at[i])));
+    snap("Peak slack-side T2 (brake)", argmax(bi, i => res.T2[i]));
+  }
+  return res;
+}
+
+/* ---------------- tuning (same scheme as auto_tune in Python) ---------- */
+function tuneTMax(p, dt) {
+  let lo = 20, hi = 30000;
+  for (let i = 0; i < 48; i++) {
+    const mid = 0.5 * (lo + hi);
+    const r = simulate({ ...p, T_max: mid },
+                       { endAtTrigger: true, trigMode: "position", dt });
+    const err = (r.trigV || 0) - p.v_target;
+    if (Math.abs(err) < 0.05) break;
+    if (err > 0) hi = mid; else lo = mid;
+  }
+  return { ...p, T_max: 0.5 * (lo + hi) };
+}
+function tuneTBrake(p, dt) {
+  const target = p.track_length - p.stop_margin;
+  let lo = 20, hi = 60000;
+  for (let i = 0; i < 48; i++) {
+    const mid = 0.5 * (lo + hi);
+    const r = simulate({ ...p, T_brake: mid }, { dt });
+    const xs = r.xStop !== null ? r.xStop : p.track_length * 2;
+    const err = xs - target;
+    if (Math.abs(err) < 0.02) break;
+    if (err > 0) lo = mid; else hi = mid;
+  }
+  return { ...p, T_brake: 0.5 * (lo + hi) };
+}
+function autoTune(p, onProgress) {
+  const dt = 1e-4;
+  let lo = 0.70 * p.v_target_uav, hi = 1.02 * p.v_target_uav;
+  let cands = Array.from({ length: 7 }, (_, i) => lo + (hi - lo) * i / 6);
+  let best = null, n = 0, total = 17;
+  return new Promise(resolve => {
+    const rounds = [0, 1, 2];
+    const runRound = (ri) => {
+      for (const vt of cands) {
+        let pv = tuneTMax({ ...p, v_target: vt }, dt);
+        pv = tuneTBrake(pv, dt);
+        const r = simulate(pv, { dt });
+        const sep = r.sepV !== null ? r.sepV : -1;
+        const err = sep - p.v_target_uav;
+        if (best === null || Math.abs(err) < Math.abs(best.err))
+          best = { err, vt, pv };
+        n++;
+        if (onProgress) onProgress(Math.min(n / total, 1));
+      }
+      if (Math.abs(best.err) < 0.05 || ri === 2) { resolve(best.pv); return; }
+      const span = (hi - lo) / 6;
+      lo = Math.max(0.5 * p.v_target_uav, best.vt - span);
+      hi = Math.min(1.05 * p.v_target_uav, best.vt + span);
+      cands = Array.from({ length: 5 }, (_, i) => lo + (hi - lo) * i / 4);
+      total = n + 5;
+      setTimeout(() => runRound(ri + 1), 0);
+    };
+    setTimeout(() => runRound(0), 0);
+  });
+}
+
+/* ============================ interface ============================ */
+const $ = s => document.querySelector(s);
+const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+
+let P = { ...BASE };
+
+const SLIDERS = [
+  // [group, key, label, min, max, step, toDisplay, unit, decimals]
+  ["g-drive", "T_max", "Peak drive torque", 100, 3000, 1, v => v, "N·m", 0],
+  ["g-drive", "t_rise", "Torque onset time (jerk)", 0.02, 0.60, 0.005, v => v * 1000, "ms", 0],
+  ["g-drive", "T_brake", "Brake torque", 100, 4000, 1, v => v, "N·m", 0],
+  ["g-drive", "v_target", "Brake-trigger speed", 20, 40, 0.05, v => v, "m/s", 2],
+  ["g-belt", "pretension", "Belt pre-tension", 0, 10000, 50, v => v, "N", 0],
+  ["g-belt", "belt_EA", "Belt stiffness EA", 1e5, 2e6, 1e4, v => v / 1000, "kN", 0],
+  ["g-belt", "zeta_belt", "Belt damping ratio", 0, 0.15, 0.005, v => v, "", 3],
+  ["g-cradle", "k_cradle", "Cradle spring rate", 5000, 120000, 100, v => v / 1000, "N/mm", 1],
+  ["g-cradle", "zeta_cradle", "Cradle damping ratio", 0, 0.30, 0.005, v => v, "", 3],
+  ["g-cradle", "m_trolley", "Trolley + cradle mass", 8, 40, 0.5, v => v, "kg", 1],
+  ["g-cradle", "m_belt", "Belt mass (apparent)", 0, 20, 0.5, v => v, "kg", 1],
+  ["g-cradle", "m_uav", "UAV mass", 20, 80, 0.5, v => v, "kg", 1],
+  ["g-mission", "v_target_uav", "UAV speed at separation", 25, 40, 0.5, v => v, "m/s", 1],
+  ["g-mission", "x_release", "Brake-trigger position", 3, 6, 0.05, v => v, "m", 2],
+  ["g-mission", "track_angle_deg", "Track elevation", 0, 20, 0.5, v => v, "°", 1],
+  ["g-mission", "a_limit_g", "Trolley accel limit (base)", 8, 20, 0.5, v => v, "g", 1],
+];
+
+function buildSliders() {
+  for (const [gid, key, label, min, max, step, disp, unit, dec] of SLIDERS) {
+    const wrap = document.createElement("div");
+    wrap.className = "param";
+    wrap.innerHTML =
+      `<div class="row1"><label for="in-${key}">${label}</label>` +
+      `<span class="val mono" id="val-${key}"></span></div>` +
+      `<input type="range" id="in-${key}" min="${min}" max="${max}" step="${step}">`;
+    document.getElementById(gid).appendChild(wrap);
+    const input = wrap.querySelector("input");
+    input.value = P[key];
+    input.addEventListener("input", () => {
+      P[key] = parseFloat(input.value);
+      refreshVal(key);
+      scheduleRun();
+    });
+  }
+  refreshAllVals();
+}
+function refreshVal(key) {
+  const s = SLIDERS.find(s => s[1] === key);
+  if (!s) return;
+  const [, , , , , , disp, unit, dec] = s;
+  $("#val-" + key).textContent =
+    disp(P[key]).toFixed(dec) + (unit ? " " + unit : "");
+}
+function refreshAllVals() {
+  for (const s of SLIDERS) {
+    const el = $("#in-" + s[1]);
+    if (el) el.value = P[s[1]];
+    refreshVal(s[1]);
+  }
+}
+
+/* ---------------- KPI tiles ---------------- */
+function kpiHTML(res) {
+  const p = P;
+  const aPk = (res.peaks.aTrolleyAccel || [0])[0] / G;
+  const lim = aLimitTotal(p);
+  const margin = lim - aPk;
+  const ok = margin >= 0;
+  const sep = res.sepV;
+  const aU = (res.peaks.aUav || [0])[0] / G;
+  const aB = (res.peaks.aTrolleyBrake || [0])[0] / G;
+  const Fb = (res.peaks.Fbuf || [0])[0];
+  const comp = (res.peaks.bufComp || [0])[0];
+  const T1 = (res.peaks.T1 || [0])[0], T2 = (res.peaks.T2 || [0])[0];
+  const ring = res.ringUav !== null ?
+    Math.max(res.ringUav, res.ringTrolley || 0) * 100 : null;
+  const periods = p.t_rise * res.fLo;
+  const tile = (label, value, sub, cls) =>
+    `<div class="kpi ${cls || ""}"><span class="k-label">${label}</span>` +
+    `<span class="k-value">${value}</span><span class="k-sub">${sub}</span></div>`;
+  return [
+    tile("Trolley launch peak",
+      aPk.toFixed(2) + "<small> g</small>",
+      `limit ${lim.toFixed(2)} g &nbsp;<span class="chip ${ok ? "ok" : "bad"}">` +
+      `${ok ? "PASS" : "FAIL"} ${margin >= 0 ? "+" : ""}${margin.toFixed(2)} g</span>`,
+      "limit " + (ok ? "ok" : "bad")),
+    tile("UAV at separation",
+      (sep !== null ? sep.toFixed(2) : "&mdash;") + "<small> m/s</small>",
+      `target ${p.v_target_uav.toFixed(1)} m/s` +
+      (sep !== null ? ` (${(sep - p.v_target_uav >= 0 ? "+" : "")}${(sep - p.v_target_uav).toFixed(2)})` : "")),
+    tile("UAV peak", aU.toFixed(2) + "<small> g</small>",
+      `buffer ${Fb.toFixed(0)} N / ${comp.toFixed(0)} mm stroke`),
+    tile("Brake decel peak", aB.toFixed(1) + "<small> g</small>",
+      `slack-side T2 ${T2.toFixed(0)} N`),
+    tile("Trolley stops at",
+      (res.xStop !== null ? res.xStop.toFixed(2) : "&mdash;") + "<small> m</small>",
+      `of ${p.track_length.toFixed(1)} m` +
+      (res.warnings.length ? ` &nbsp;<span class="chip bad">OVERRUN</span>` : "")),
+    tile("Ringing",
+      (ring !== null ? ring.toFixed(0) + "<small> %</small>" : "&mdash;"),
+      `modes ${res.fLo.toFixed(1)} / ${res.fHi.toFixed(1)} Hz · onset spans ` +
+      `${periods.toFixed(1)} periods` + `, T1 pk ${T1.toFixed(0)} N`),
+  ].join("");
+}
+
+/* ---------------- canvas charts with crosshair ---------------- */
+const tooltipEl = $("#tooltip");
+function makeChart(canvas, getSpec) {
+  const state = { spec: null };
+  function draw() {
+    const spec = state.spec;
+    if (!spec) return;
+    const dpr = window.devicePixelRatio || 1;
+    const W = canvas.clientWidth, H = canvas.clientHeight;
+    canvas.width = W * dpr; canvas.height = H * dpr;
+    const ctx = canvas.getContext("2d");
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+    const mL = 46, mR = 74, mT = 8, mB = 22;
+    const pw = W - mL - mR, phh = H - mT - mB;
+    const { t, series, yUnit, hline, phaseAt } = spec;
+    const tMax = t[t.length - 1] || 1;
+    let yMin = 0, yMax = -1e30;
+    for (const s of series) for (const v of s.data) {
+      if (v < yMin) yMin = v;
+      if (v > yMax) yMax = v;
+    }
+    if (hline !== undefined) yMax = Math.max(yMax, hline);
+    if (yMax <= yMin) yMax = yMin + 1;
+    const pad = 0.06 * (yMax - yMin);
+    yMin -= pad; yMax += pad;
+    const X = tv => mL + (tv / tMax) * pw;
+    const Y = v => mT + (1 - (v - yMin) / (yMax - yMin)) * phh;
+
+    // phase shading: brake onwards
+    if (phaseAt !== null && phaseAt !== undefined) {
+      ctx.fillStyle = css("--panel-2");
+      ctx.fillRect(X(phaseAt), mT, pw + mL - X(phaseAt), phh);
+    }
+    // grid + y ticks
+    ctx.strokeStyle = css("--chart-grid");
+    ctx.fillStyle = css("--ink-3");
+    ctx.lineWidth = 1;
+    ctx.font = "11px 'IBM Plex Mono', monospace";
+    const stepY = niceStep((yMax - yMin) / 4.5);
+    for (let v = Math.ceil(yMin / stepY) * stepY; v <= yMax; v += stepY) {
+      ctx.beginPath(); ctx.moveTo(mL, Y(v)); ctx.lineTo(mL + pw, Y(v)); ctx.stroke();
+      ctx.textAlign = "right";
+      ctx.fillText(fmtTick(v), mL - 6, Y(v) + 3.5);
+    }
+    // x ticks
+    const stepX = niceStep(tMax / 6);
+    ctx.textAlign = "center";
+    for (let v = 0; v <= tMax + 1e-9; v += stepX)
+      ctx.fillText(v.toFixed(stepX < 0.1 ? 2 : 1), X(v), H - 7);
+    // zero line
+    if (yMin < 0 && yMax > 0) {
+      ctx.strokeStyle = css("--ink-3");
+      ctx.beginPath(); ctx.moveTo(mL, Y(0)); ctx.lineTo(mL + pw, Y(0)); ctx.stroke();
+    }
+    // limit line
+    if (hline !== undefined) {
+      ctx.strokeStyle = css("--fail");
+      ctx.setLineDash([5, 4]);
+      ctx.beginPath(); ctx.moveTo(mL, Y(hline)); ctx.lineTo(mL + pw, Y(hline)); ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = css("--fail");
+      ctx.textAlign = "left";
+      ctx.fillText(spec.hlineLabel || "limit", mL + 4, Y(hline) - 4);
+    }
+    // series
+    for (const s of series) {
+      ctx.strokeStyle = s.color;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      for (let i = 0; i < t.length; i++) {
+        const x = X(t[i]), yv = Y(s.data[i]);
+        i ? ctx.lineTo(x, yv) : ctx.moveTo(x, yv);
+      }
+      ctx.stroke();
+    }
+    // direct labels at line ends, nudged apart so they never collide
+    const labels = series.map(s => ({
+      name: s.name, color: s.color, y: Y(s.data[t.length - 1]) + 3.5,
+    })).sort((a, b) => a.y - b.y);
+    for (let i = 1; i < labels.length; i++)
+      if (labels[i].y - labels[i - 1].y < 13) labels[i].y = labels[i - 1].y + 13;
+    for (let i = labels.length - 1; i >= 0; i--)
+      if (labels[i].y > mT + phh + 8) labels[i].y = mT + phh + 8 - (labels.length - 1 - i) * 13;
+    ctx.textAlign = "left";
+    ctx.font = "600 11px Barlow, Arial, sans-serif";
+    for (const lb of labels) {
+      ctx.fillStyle = lb.color;
+      ctx.fillText(lb.name, mL + pw + 5, lb.y);
+    }
+    ctx.font = "11px 'IBM Plex Mono', monospace";
+    state.geom = { mL, mT, pw, phh, tMax, X, Y };
+  }
+  canvas.addEventListener("mousemove", e => {
+    const spec = state.spec, g = state.geom;
+    if (!spec || !g) return;
+    const r = canvas.getBoundingClientRect();
+    const px = e.clientX - r.left;
+    if (px < g.mL || px > g.mL + g.pw) { tooltipEl.style.display = "none"; draw(); return; }
+    const tv = (px - g.mL) / g.pw * g.tMax;
+    let i = binSearch(spec.t, tv);
+    draw();
+    const ctx = canvas.getContext("2d");
+    ctx.strokeStyle = css("--ink-3");
+    ctx.setLineDash([3, 3]);
+    ctx.beginPath();
+    ctx.moveTo(g.X(spec.t[i]), g.mT);
+    ctx.lineTo(g.X(spec.t[i]), g.mT + g.phh);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    for (const s of spec.series) {
+      ctx.fillStyle = s.color;
+      ctx.beginPath();
+      ctx.arc(g.X(spec.t[i]), g.Y(s.data[i]), 3.5, 0, 7);
+      ctx.fill();
+    }
+    let txt = "t = " + spec.t[i].toFixed(3) + " s";
+    for (const s of spec.series)
+      txt += "\n" + s.name.padEnd(9) + s.data[i].toFixed(spec.dec !== undefined ? spec.dec : 2) +
+             " " + spec.yUnit;
+    tooltipEl.textContent = txt;
+    tooltipEl.style.display = "block";
+    const tw = tooltipEl.offsetWidth;
+    tooltipEl.style.left = Math.min(e.clientX + 14, window.innerWidth - tw - 8) + "px";
+    tooltipEl.style.top = (e.clientY + 14) + "px";
+  });
+  canvas.addEventListener("mouseleave", () => {
+    tooltipEl.style.display = "none";
+    draw();
+  });
+  return {
+    update(res) { state.spec = getSpec(res); draw(); },
+    redraw: draw,
+  };
+}
+function niceStep(raw) {
+  const mag = Math.pow(10, Math.floor(Math.log10(raw)));
+  const n = raw / mag;
+  return (n < 1.5 ? 1 : n < 3.5 ? 2 : n < 7.5 ? 5 : 10) * mag;
+}
+function fmtTick(v) {
+  if (Math.abs(v) >= 10000) return (v / 1000).toFixed(0) + "k";
+  return Math.abs(v) < 10 && v !== Math.round(v) ? v.toFixed(1) : v.toFixed(0);
+}
+function binSearch(arr, v) {
+  let lo = 0, hi = arr.length - 1;
+  while (hi - lo > 1) {
+    const m = (lo + hi) >> 1;
+    if (arr[m] < v) lo = m; else hi = m;
+  }
+  return (v - arr[lo] < arr[hi] - v) ? lo : hi;
+}
+const brakeStart = res => {
+  for (let i = 0; i < res.phase.length; i++)
+    if (res.phase[i] !== 0) return res.t[i];
+  return null;
+};
+
+const chAccel = makeChart($("#ch-accel"), res => ({
+  t: res.t, yUnit: "g", dec: 2,
+  hline: aLimitTotal(P), hlineLabel: "launch limit " + aLimitTotal(P).toFixed(2) + " g",
+  phaseAt: brakeStart(res),
+  series: [
+    { name: "trolley", color: css("--s-trolley"), data: res.at.map(v => v / G) },
+    { name: "UAV", color: css("--s-uav"), data: res.au.map(v => v / G) },
+  ],
+}));
+const chVel = makeChart($("#ch-vel"), res => ({
+  t: res.t, yUnit: "m/s", dec: 2,
+  phaseAt: brakeStart(res),
+  series: [
+    { name: "trolley", color: css("--s-trolley"), data: res.vt },
+    { name: "UAV", color: css("--s-uav"), data: res.vu },
+  ],
+}));
+const chForce = makeChart($("#ch-force"), res => ({
+  t: res.t, yUnit: "N", dec: 0,
+  phaseAt: brakeStart(res),
+  series: [
+    { name: "T1 drive", color: css("--s-trolley"), data: res.T1 },
+    { name: "T2 slack", color: css("--s-uav"), data: res.T2 },
+    { name: "buffer", color: css("--s-aux"), data: res.Fbuf },
+  ],
+}));
+
+/* ---------------- run + render ---------------- */
+let lastRes = null, runTimer = null;
+function scheduleRun() {
+  if (runTimer) clearTimeout(runTimer);
+  runTimer = setTimeout(run, 60);
+}
+function run() {
+  lastRes = simulate(P);
+  render(lastRes);
+}
+function render(res) {
+  $("#kpis").innerHTML = kpiHTML(res);
+  chAccel.update(res); chVel.update(res); chForce.update(res);
+  const tb = $("#cases tbody");
+  tb.innerHTML = res.cases.map(c =>
+    `<tr><td>${c.label}</td><td>${c.t.toFixed(4)}</td>` +
+    `<td>${(c.at / G).toFixed(2)}</td><td>${(c.au / G).toFixed(2)}</td>` +
+    `<td>${c.Fbuf.toFixed(0)}</td><td>${c.T1.toFixed(0)}</td>` +
+    `<td>${c.T2.toFixed(0)}</td></tr>`).join("");
+}
+
+$("#btn-copy").addEventListener("click", () => {
+  if (!lastRes) return;
+  const hdr = "case,t_s,a_trolley_g,a_uav_g,F_buffer_N,T1_N,T2_N";
+  const rows = lastRes.cases.map(c =>
+    [c.label, c.t.toFixed(4), (c.at / G).toFixed(3), (c.au / G).toFixed(3),
+     c.Fbuf.toFixed(1), c.T1.toFixed(1), c.T2.toFixed(1)].join(","));
+  const csv = [hdr, ...rows].join("\n");
+  const done = () => {
+    $("#btn-copy").textContent = "Copied";
+    setTimeout(() => { $("#btn-copy").textContent = "Copy table (CSV)"; }, 1400);
+  };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(csv).then(done, () => fallbackCopy(csv, done));
+  else fallbackCopy(csv, done);
+});
+function fallbackCopy(text, done) {
+  const ta = document.createElement("textarea");
+  ta.value = text;
+  document.body.appendChild(ta);
+  ta.select();
+  try { document.execCommand("copy"); done(); } catch (e) { /* no-op */ }
+  document.body.removeChild(ta);
+}
+
+$("#btn-reset").addEventListener("click", () => {
+  P = { ...BASE };
+  refreshAllVals();
+  run();
+});
+
+$("#btn-tune").addEventListener("click", async () => {
+  const btn = $("#btn-tune");
+  btn.disabled = true;
+  btn.textContent = "Tuning…";
+  const tuned = await autoTune(P, frac => {
+    btn.textContent = "Tuning… " + Math.round(frac * 100) + "%";
+  });
+  P = tuned;
+  refreshAllVals();
+  run();
+  btn.disabled = false;
+  btn.textContent = "Auto-tune mission";
+});
+
+window.addEventListener("resize", () => { if (lastRes) render(lastRes); });
+const mq = window.matchMedia("(prefers-color-scheme: dark)");
+if (mq.addEventListener) mq.addEventListener("change", () => { if (lastRes) render(lastRes); });
+
+buildSliders();
+run();
+</script>
+
+</body>
+</html>

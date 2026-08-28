@@ -2,9 +2,19 @@
 
 Longitudinal dynamics simulation of a belt-driven UAV launcher, used to find
 peak trolley and UAV accelerations and the interface forces that define
-**inertia-relief load cases** for FEA of the trolley / cradle / UAV system.
+**inertia-relief load cases** for FEA of the trolley / cradle / UAV system —
+and to tune the system (belt pre-tension, torque onset, cradle stiffness,
+masses) against the trolley acceleration limit.
 
 ![Concept sketch](docs/launcher-sketch.jpg)
+
+## Ways to use it
+
+| Tool | What it is |
+|---|---|
+| `launcher_sim.py` | The model + CLI: single runs, auto-tuning, parameter sweeps, plots, CSV |
+| `docs/tuner.html` | **Interactive tuning bench** — the same physics ported to JavaScript with sliders, live charts, pass/fail against the limit, and the FEA load-case table (open in any browser) |
+| `xlsx_report.py` | **Excel loads report** (Enable Aerospace branded) via `--xlsx` — inputs, results, limit check, load cases, peaks, time history with charts |
 
 ## System
 
@@ -13,13 +23,19 @@ trolley is clamped into the belt loop and rides a track from its start
 position (near pulley C) toward pulley B. The drum winds in belt on the
 **tension side** (drum → B → trolley) and pays out belt on the
 **slackening side** (trolley → C → A → drum). A UAV rides on the trolley,
-driven through a cradle spring/buffer that can only push. Drum torque has a
-softening S-curve onset, holds, then reverses to brake the trolley; the UAV
-separates when the buffer force falls to zero and flies free.
+driven through a cradle spring/buffer (38.8 N/mm hardware) that can only
+push. Drum torque has a softening S-curve onset, holds, then reverses to
+brake the trolley; the UAV separates when the buffer force falls to zero.
 
-The track is long enough to accelerate a 45 kg UAV to 35 m/s and decelerate
-the trolley to zero in 6.5 m of total travel. Track elevation is a variable
-up to 20° nose-up, which is the worst case and the baseline default.
+Mission: the **UAV** must be at 35 m/s when it separates, within 6.5 m of
+total trolley travel, at up to 20° track elevation (worst case, the
+default). Because the compressed cradle spring pays its stored energy back
+into the UAV as the trolley brakes, the trolley only needs ~32 m/s at the
+brake trigger — the auto-tuner exploits this "sling" effect.
+
+Structural target: **peak trolley acceleration during launch ≤ 14 g +
+1 g·sin(track angle)** (14.34 g at 20°). The simulation reports the margin
+and a pass/fail on every run.
 
 ## Model
 
@@ -28,9 +44,13 @@ Three longitudinal degrees of freedom, integrated with a fixed-step RK4
 
 | DOF | Equation of motion |
 |-----|--------------------|
-| Trolley `x_t` | `m_t ẍ_t = T1 − T2 − F_buf − F_roll − m_t g sin(α)` |
+| Trolley `x_t` | `(m_t + m_belt) ẍ_t = T1 − T2 − F_buf − F_roll − m_t g sin(α)` |
 | UAV `x_u` | `m_u ẍ_u = F_buf − F_drag − m_u g sin(α)` |
-| Drum `θ` | `I_eff θ̈ = T(t) − r_d (T1 − T2) − c θ̇` |
+| Drum `θ` | `I_drum θ̈ = T(t) − r_d (T1 − T2) − c θ̇` |
+
+Masses: trolley = structure (~10 kg) + cradle (~5 kg); the belt's 8 kg
+moves with the trolley so it appears as an **apparent-mass correction**
+only (belt weight cancels around the loop); pulley inertia is negligible.
 
 **Belt segments** are tension-only spring/dampers whose stiffness varies with
 the trolley position (`s_d = r_d θ` is belt wound in at the drum):
@@ -45,96 +65,90 @@ side drives), and re-tensions during braking to become the retarding side —
 the peak `T2` transient at the stop is typically the trolley's worst load.
 
 **Cradle buffer** is a push-only contact: `F_buf = max(0, k_c δ + c_c δ̇)`
-for compression `δ = x_t − x_u > 0`, else zero. The UAV is logged as
-separated once it travels `sep_clearance` forward relative to the trolley.
+for compression `δ = x_t − x_u > 0`, else zero.
 
-**Drive torque** ramps `0 → T_max` along a quintic smoothstep over `t_rise`
-(the jerk/onset knob), holds, then ramps to `−T_brake` over `t_brake_rise`
-when the trolley reaches `v_target` or `x_release`. After the trolley stops,
-a viscous drum lock holds the system.
+**Ringing.** The system has two coupled longitudinal modes — the UAV on the
+cradle spring (~3.4 Hz at the 38.8 N/mm rate) and the trolley on the belt
+(~11 Hz, stiffening as the tension side shortens). The torque **onset time
+is the ringing knob**: an S-curve rise that spans ≳ 1–2 periods of the low
+mode barely excites either mode, while a fast onset rings both. The
+simulation reports the mode frequencies, how many low-mode periods the
+onset spans, and a plateau-overshoot ringing metric for both bodies. At the
+baseline, t_rise = 320 ms (1.1 periods) gives ~2 % ringing and passes the
+limit; t_rise = 120 ms gives ~60 % ringing and fails it at 17.8 g.
 
-Also modelled: rolling resistance (UAV weight on the trolley until
-separation), UAV aero drag, belt mass (as reflected drum inertia), belt
-material damping, optional holdback force, track elevation.
+**Drive torque** ramps `0 → T_max` along a quintic smoothstep over `t_rise`,
+holds, then ramps to `−T_brake` over `t_brake_rise` when the trolley reaches
+`v_target` or `x_release`. After the trolley stops, a viscous drum lock
+holds the system.
+
+Also modelled: rolling resistance, UAV aero drag, belt material damping,
+optional holdback force, track elevation.
 
 ### Assumptions / limitations
 
-- Longitudinal dynamics only — no pitch of the trolley/UAV, no track
-  vertical compliance, no belt transverse vibration.
-- Segment pre-tension is treated as a uniform-strain baseline; elongation
-  released when a side goes slack is not migrated to the other side
-  (second-order for these stiffnesses).
-- No belt slip at the drum (wrap friction assumed sufficient) and no
-  belt-to-pulley losses beyond the lumped damping terms.
-- The UAV is not aerodynamically lifted off the cradle; separation is purely
-  longitudinal.
+- Longitudinal dynamics only — no pitch, no track compliance, no belt
+  transverse vibration.
+- Segment pre-tension is a uniform-strain baseline; elongation released by
+  a slack side is not migrated to the other side (second order).
+- No belt slip at the drum; no buffer bottom-out stop (watch the reported
+  peak buffer compression against the spring's physical stroke).
+- Separation is purely longitudinal.
 
 ## Usage
 
-Requires Python 3.10+; plotting needs `matplotlib` (simulation itself is
-pure standard library).
+Requires Python 3.10+. Plotting needs `matplotlib`; the Excel report needs
+`openpyxl` (and optionally `lxml` for the EA theme). The core simulation is
+pure standard library.
 
 ```bash
-# Tuned baseline: finds T_max to hit 35 m/s at x_release and T_brake to
-# stop within the track, then reports peaks and FEA load cases
+# Tuned baseline: finds T_max/T_brake AND the brake-trigger speed so the
+# UAV separates at exactly v_target_uav, then reports peaks and load cases
 python3 launcher_sim.py run --tune --plot figures/baseline.png
 
-# Vary anything without retuning (see `params` for all names)
-python3 launcher_sim.py run --set pretension=4000 --set t_rise=0.05 \
-    --set k_cradle=5e5 --set m_trolley=25 --set track_angle_deg=20
+# Excel loads report (EA-branded workbook)
+python3 launcher_sim.py run --tune --xlsx loads_report.xlsx
 
-# Parameter sweeps (re-tunes the torques for each value with --tune)
-python3 launcher_sim.py sweep --param pretension --values 500,2000,4000,8000 --tune
-python3 launcher_sim.py sweep --param t_rise --values 0.04,0.08,0.12,0.20 --tune
+# Vary anything (see `params` for all names)
+python3 launcher_sim.py run --set pretension=4000 --set t_rise=0.25 \
+    --set k_cradle=38800 --set m_trolley=15 --set track_angle_deg=20
 
-# Export a time history for post-processing
-python3 launcher_sim.py run --tune --csv history.csv
-
-# List all parameters and defaults
-python3 launcher_sim.py params
+# Parameter sweeps (re-tunes for each value with --tune)
+python3 launcher_sim.py sweep --param t_rise --values 0.20,0.28,0.36,0.44 --tune
+python3 launcher_sim.py sweep --param pretension --values 500,2000,4000,8000 --tune --xlsx sweep.xlsx
 
 # Sanity tests
 python3 test_launcher_sim.py
 ```
 
-From Python:
+Or open `docs/tuner.html` in a browser and drag the sliders — it runs the
+identical model (verified to match the Python results to the displayed
+digit) and shows the limit check, ringing, and load cases live.
 
-```python
-from launcher_sim import Params, auto_tune, simulate
+## Baseline results (20° up, 38.8 N/mm cradle, tuned)
 
-p = auto_tune(Params(pretension=3000, t_rise=0.08, k_cradle=4e5))
-r = simulate(p)
-print(r.summary())
-print(r.cases_table())      # inertia-relief load cases for FEA
-```
+`T_max ≈ 913 N·m`, `t_rise = 320 ms`, `T_brake ≈ 899 N·m`, brake trigger at
+31.95 m/s / 4.5 m; **UAV separates at 34.9 m/s**; trolley stops at 6.33 m
+of 6.5 m.
 
-## Baseline results (20° elevation, defaults, tuned)
-
-`T_max ≈ 1074 N·m`, `T_brake ≈ 1309 N·m`, trolley reaches 35 m/s at 4.5 m,
-UAV separates at ≈ 37.6 m/s, trolley stops at 6.36 m of the 6.5 m track.
+**Trolley launch peak 12.64 g vs 14.34 g allowable → PASS, margin +1.70 g.**
 
 | Load case | a_trolley | a_UAV | F_buffer | T1 | T2 |
 |---|---|---|---|---|---|
-| Peak trolley accel (launch) | 16.5 g | 18.7 g | 8.39 kN | 11.4 kN | 0 |
-| Peak UAV accel / buffer force | 15.8 g | 18.9 g | 8.50 kN | 11.4 kN | 0 |
-| Peak trolley decel (brake) | −95.6 g | −0.4 g | 0 | 0 | 16.8 kN |
+| Peak trolley accel (launch) | 12.6 g | 12.1 g | 5.51 kN | 8.42 kN | 0 |
+| Peak UAV accel / buffer force | 11.7 g | 12.5 g | 5.68 kN | 8.39 kN | 0 |
+| Peak trolley decel (brake) | −78.5 g | 6.2 g | 2.92 kN | 0 | 14.7 kN |
 
-The braking transient dominates the trolley structure (belt slack-side
-re-tension bounce), while the launch phase dominates the UAV and
-cradle-spring loads. Sweep trends from the tuned examples above: halving
-`t_rise` to 40 ms raises the UAV peak from ~19 g to ~26 g and the buffer
-force to ~11.6 kN; raising pre-tension to 8 kN keeps the slackening side
-engaged longer and cuts the UAV peak to ~14.5 g.
-
-Note the UAV overshoots `v_target` by ~7 % at separation because the
-compressed cradle spring pays out its stored energy as the trolley brakes —
-set `v_target` slightly low if the release speed must be exactly 35 m/s.
+Peak buffer compression is ~146 mm — check this against the physical spring
+stroke. The braking transient still dominates the trolley structure; the
+launch phase dominates the UAV and cradle-spring loads.
 
 ## Using the output for FEA
 
-`SimResult.cases_table()` lists the critical instants with the complete,
-self-consistent interface force set (belt tensions at the trolley clamps,
-buffer force, both body accelerations). For an inertia-relief solution,
-apply the interface forces at their attachment points and the corresponding
-body acceleration as the balancing inertial field — each row is one
-equilibrium load case.
+The Load Cases table (CLI, Excel report, and tuner) lists the critical
+instants with the complete, self-consistent interface force set (belt
+tensions at the trolley clamps, buffer force at the cradle spring seat,
+both body accelerations). For an inertia-relief solution, apply the
+interface forces at their attachment points and the corresponding body
+acceleration as the balancing inertial field — each row is one equilibrium
+load case.
